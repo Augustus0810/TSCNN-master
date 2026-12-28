@@ -1,0 +1,8 @@
+# 本地环境、原始实验数据和训练输出
+.venv/
+__pycache__/
+*.py[cod]
+/data/
+/model_data/
+/metrics_out/
+*.pth

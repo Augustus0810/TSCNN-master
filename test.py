@@ -1,4 +1,7 @@
 #测试模型
+import argparse
+from pathlib import Path
+
 import pandas as pd
 import torch
 from torchvision import datasets, transforms
@@ -6,6 +9,13 @@ from Pooldataset import TSCNNDataset
 from model import MyNetwork
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix
 def main():
+    parser = argparse.ArgumentParser(description="用训练好的 TSCNN 权重评估测试集")
+    parser.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parent / "data")
+    parser.add_argument("--weights", type=Path, help="指定训练得到的 .pth 权重文件")
+    parser.add_argument("--batch-size", type=int, default=32)
+    args = parser.parse_args()
+    if args.batch_size < 1:
+        parser.error("--batch-size 必须是正整数")
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     print(f"using {device} device.")
     # Define the test transform
@@ -14,8 +24,19 @@ def main():
         transforms.ToTensor(),
         transforms.Normalize((0.5,), (0.5,))
     ])
-    data_dir = 'D:/code/two-stream/data/'
+    data_dir = args.data_dir
     classes = ['class1', 'class2', 'class3', 'class4', 'class5']#原始数据集
+    if not all((data_dir / cls).is_dir() for cls in classes):
+        parser.error(f"请在 {data_dir} 下准备 class1 到 class5 的连续熔池图像，或用 --data-dir 指定数据目录。")
+    model_weight_path = args.weights
+    if model_weight_path is None:
+        candidates = list(Path("model_data").glob("best_model_*.pth"))
+        if len(candidates) != 1:
+            parser.error(f"找到 {len(candidates)} 个最佳权重，请用 --weights 明确指定一个 .pth 文件。")
+        model_weight_path = candidates[0]
+    if not model_weight_path.is_file():
+        parser.error(f"找不到权重文件 {model_weight_path}")
+    print(f"Loading weights from {model_weight_path.resolve()}")
     train_data = []
     val_data = []
     test_data = []
@@ -38,12 +59,11 @@ def main():
     from torch.utils import data
     test_dataset =TSCNNDataset(test_data, transform=test_transform)
 
-    batch_size = 32
+    batch_size = args.batch_size
     test_loader = data.DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
     model = MyNetwork(num_classes=5).to(device)#TSCNN
     # load model weights
-    model_weight_path = "D:/code/two-stream/model_data/best_model_2023-08-20_22-37-01.pth"#TSCNN
-    model.load_state_dict(torch.load(model_weight_path, map_location=device))#加载模型参数
+    model.load_state_dict(torch.load(model_weight_path, map_location=device, weights_only=True))
     model.eval()
     import time
     # Test the model
@@ -70,6 +90,7 @@ def main():
     conf_df = pd.DataFrame(conf_matrix, index=classes, columns=classes)
     print(conf_df)
     # Save the DataFrame as a CSV file,保存至model_data文件夹下
+    Path('metrics_out').mkdir(exist_ok=True)
     conf_df.to_csv('metrics_out/confusion_matrix.csv')
     print('Accuracy: %.3f' % accuracy)
     print('Precision: %.3f' % precision)

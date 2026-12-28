@@ -1,4 +1,6 @@
-from matplotlib import pyplot as plt
+import argparse
+from pathlib import Path
+
 from torch import optim, nn
 import random
 import numpy as np
@@ -12,6 +14,13 @@ torch.manual_seed(random_seed)
 np.random.seed(random_seed)
 random.seed(random_seed)
 def main():
+    parser = argparse.ArgumentParser(description="训练 TSCNN 双流分类模型")
+    parser.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parent / "data")
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--epochs", type=int, default=100)
+    args = parser.parse_args()
+    if args.epochs < 1 or args.batch_size < 1:
+        parser.error("--epochs 和 --batch-size 必须是正整数")
     #定义数据预处理方式
     train_transform = transforms.Compose([
         transforms.RandomHorizontalFlip(),
@@ -25,8 +34,10 @@ def main():
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.5], std=[0.5])
     ])
-    data_dir = 'D:/code/two-stream/data/'
+    data_dir = args.data_dir
     classes = ['class1', 'class2', 'class3','class4','class5']
+    if not all((data_dir / cls).is_dir() for cls in classes):
+        parser.error(f"请在 {data_dir} 下准备 class1 到 class5 的连续熔池图像，或用 --data-dir 指定数据目录。")
 
     train_data = []
     val_data = []
@@ -50,14 +61,15 @@ def main():
     train_dataset = TSCNNDataset(train_data, transform=train_transform)#TSCNN
     val_dataset = TSCNNDataset(val_data, transform=val_transform)#
     # 定义超参数
-    batch_size = 32
+    batch_size = args.batch_size
     lr = 0.001
-    num_epochs = 100
+    num_epochs = args.epochs
     train_loader = data.DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
     val_loader = data.DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
     # test_loader = data.DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
     # 判断是否有GPU
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(f"Training on {device}, epochs={num_epochs}, batch_size={batch_size}")
     # 定义模型
     model = MyNetwork(num_classes=5).to(device)
     # 定义优化器和损失函数
@@ -142,6 +154,7 @@ def main():
     print(f"Total training time: {total_time:.2f} seconds")
 
     # # 绘制学习率曲线
+    # from matplotlib import pyplot as plt
     # plt.plot(range(1, len(learning_rates) + 1), learning_rates)
     # plt.xlabel('Training Steps')
     # plt.ylabel('Learning Rate')

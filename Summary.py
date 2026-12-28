@@ -1,10 +1,13 @@
 #--------------------------------------------#
 #   该部分代码只用于看网络结构，并非测试代码
 #--------------------------------------------#
+from contextlib import redirect_stdout
+from io import StringIO
+
 import torch
 from thop import clever_format, profile
 from torchsummary import summary
-from model import MyNetwork,CNNCAT
+from model import MyNetwork
 
 if __name__ == "__main__":
     input_shape = [224, 224]
@@ -15,12 +18,17 @@ if __name__ == "__main__":
     model   = MyNetwork(num_classes=num_classes).to(device)
     # model   = CNNCAT(num_classes=num_classes).to(device)
 
-    summary(model, [(1, input_shape[0], input_shape[1]), (1, input_shape[0], input_shape[1])])
+    # torchsummary 会重复统计共享层，还会把两路输入的尺寸相乘。仅保留逐层信息。
+    layers = StringIO()
+    with redirect_stdout(layers):
+        summary(model, [(1, *input_shape), (1, *input_shape)], device=device.type)
+    print(layers.getvalue().partition("Total params:")[0], end="")
+    params = sum(p.numel() for p in model.parameters())
 
     dummy_input1    = torch.randn(1, 1, input_shape[0], input_shape[1]).to(device)
     dummy_input2    = torch.randn(1, 1, input_shape[0], input_shape[1]).to(device)
 
-    flops, params   = profile(model.to(device), (dummy_input1, dummy_input2), verbose=False)
+    flops, _        = profile(model.to(device), (dummy_input1, dummy_input2), verbose=False)
     #--------------------------------------------------------#
     #   flops * 2是因为profile没有将卷积作为两个operations
     #   有些论文将卷积算乘法、加法两个operations。此时乘2
@@ -28,9 +36,9 @@ if __name__ == "__main__":
     #   本代码选择乘2，参考YOLOX。
     #--------------------------------------------------------#
     flops           = flops * 2
-    flops, params   = clever_format([flops, params], "%.3f")
-    print('Total GFLOPS: %s' % (flops))
-    print('Total params: %s' % (params))
+    flops, formatted_params = clever_format([flops, params], "%.3f")
+    print(f"FLOPs per sample: {flops}")
+    print(f"Total params: {params:,} ({formatted_params})")
 
 
 
